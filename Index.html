@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Nearby Electronics & Android Products</title>
+
+  <!-- Bootstrap 5 CSS (CDN) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <!-- Leaflet CSS (CDN) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    :root {
+      --card-radius: .5rem;
+    }
+    body { padding: 1rem; background: #f8f9fa; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    #map { height: 420px; min-height: 300px; border-radius: var(--card-radius); }
+    .product-card { cursor: pointer; transition: transform .08s ease-in-out; border-radius: .5rem; }
+    .product-card:hover { transform: translateY(-4px); box-shadow: 0 6px 18px rgba(20,20,20,.08); }
+    .store-item { cursor: pointer; }
+    .small-muted { font-size: .85rem; color: #6c757d; }
+    .chip { display:inline-block; padding:.175rem .5rem; border-radius: 999px; background:#e9ecef; margin-right:.25rem; margin-bottom:.25rem; font-size:.85rem; }
+    .distance-badge { font-weight:700; }
+    .product-img { height: 110px; object-fit: cover; border-radius: .375rem; }
+    .list-thumb { width:56px; height:56px; object-fit:cover; border-radius:.4rem; }
+    @media (min-width: 992px) {
+      #sidebar { max-height: 820px; overflow:auto; }
+      #map-wrap { position: sticky; top: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="d-flex align-items-center mb-3">
+    <div>
+      <h2 class="mb-0">Nearby Electronics — Android Devices</h2>
+      <div class="small-muted">Find local stores with electronic products and browse Android phones, laptops, and watches.</div>
+    </div>
+    <div class="ms-auto">
+      <button id="btn-locate" class="btn btn-primary btn-sm">Use My Location</button>
+      <button id="btn-reset" class="btn btn-outline-secondary btn-sm">Reset Filters</button>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-4">
+      <div class="card" id="sidebar">
+        <div class="card-body">
+          <div class="mb-3">
+            <input id="search" class="form-control" placeholder="Search products or brands (e.g., Samsung, watch, laptop)"/>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <select id="filter-category" class="form-select">
+                <option value="">All Categories</option>
+                <option value="smartphone">Smartphones</option>
+                <option value="laptop">Laptops</option>
+                <option value="smartwatch">Smartwatches</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <select id="filter-brand" class="form-select">
+                <option value="">All Brands</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="priceRange" class="form-label small-muted">Price up to: <span id="priceValue">Any</span></label>
+            <input type="range" id="priceRange" min="0" max="3000" step="10" class="form-range"/>
+          </div>
+
+          <div class="mb-3 d-flex gap-2">
+            <button id="btn-sort-price" class="btn btn-outline-secondary btn-sm">Sort: Price</button>
+            <button id="btn-sort-distance" class="btn btn-outline-secondary btn-sm">Sort: Distance</button>
+            <button id="btn-clear-sorts" class="btn btn-outline-secondary btn-sm">Clear</button>
+          </div>
+
+          <hr/>
+
+          <h6 class="mb-2">Products <span id="prod-count" class="badge bg-secondary"></span></h6>
+          <div id="products-list" class="d-grid gap-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="card mb-3">
+        <div class="card-body">
+          <div id="map-wrap">
+            <div id="map"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <h6 class="mb-0">Nearby Stores <span id="store-count" class="badge bg-secondary"></span></h6>
+            <div class="small-muted">Tap a store to view details & available products</div>
+          </div>
+          <hr/>
+          <div id="stores-list" class="list-group list-group-flush"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Product Modal -->
+<div class="modal fade" id="productModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-body">
+        <button type="button" class="btn-close float-end" data-bs-dismiss="modal"></button>
+        <div class="row g-3">
+          <div class="col-md-5">
+            <img id="modal-product-img" src="" alt="" class="img-fluid rounded">
+          </div>
+          <div class="col-md-7">
+            <h4 id="modal-product-title"></h4>
+            <div id="modal-product-brand" class="small-muted mb-2"></div>
+            <div id="modal-product-category" class="chip"></div>
+            <h3 class="text-primary mt-2" id="modal-product-price"></h3>
+            <p id="modal-product-desc"></p>
+            <hr/>
+            <h6>Available At</h6>
+            <ul id="modal-product-stores" class="list-unstyled mb-0"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Store Modal -->
+<div class="modal fade" id="storeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-body">
+        <button type="button" class="btn-close float-end" data-bs-dismiss="modal"></button>
+        <div class="row g-3">
+          <div class="col-md-5">
+            <div id="modal-store-map" style="height:260px;border-radius:.375rem;overflow:hidden;"></div>
+          </div>
+          <div class="col-md-7">
+            <h4 id="modal-store-name"></h4>
+            <div class="small-muted" id="modal-store-address"></div>
+            <div class="mt-2"><span id="modal-store-distance" class="distance-badge"></span></div>
+            <hr/>
+            <h6>Products in store</h6>
+            <ul id="modal-store-products" class="list-unstyled mb-0"></ul>
+            <hr/>
+            <a id="modal-store-directions" target="_blank" class="btn btn-outline-primary btn-sm">Open in Maps</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bootstrap & Leaflet JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+/*
+  Single-file app:
+  - Paste this into index.html and open in a browser.
+  - Uses Bootstrap 5 and Leaflet via CDN.
+  - Sample data included.
+  - Geolocation, filtering, sorting, map, modals.
+*/
+
+/* -------------------- Sample Data -------------------- */
+const PRODUCTS = [
+  {
+    id: "p1",
+    title: "Samsung Galaxy S25",
+    brand: "Samsung",
+    category: "smartphone",
+    price: 899,
+    img: "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?q=80&w=1200&auto=format&fit=crop",
+    desc: "Flagship Android smartphone with high refresh-rate display and pro camera."
+  },
+  {
+    id: "p2",
+    title: "Google Pixel 9",
+    brand: "Google",
+    category: "smartphone",
+    price: 799,
+    img: "https://images.unsplash.com/photo-1512496015851-a90fb38ba796?q=80&w=1200&auto=format&fit=crop",
+    desc: "Pure Android experience with best-in-class computational photography."
+  },
+  {
+    id: "p3",
+    title: "OnePlus NoteBook Pro",
+    brand: "OnePlus",
+    category: "laptop",
+    price: 1199,
+    img: "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?q=80&w=1200&auto=format&fit=crop",
+    desc: "Lightweight Android-based laptop with long battery life and fast charging."
+  },
+  {
+    id: "p4",
+    title: "Samsung Galaxy Watch Ultra",
+    brand: "Samsung",
+    category: "smartwatch",
+    price: 349,
+    img: "https://images.unsplash.com/photo-1556400144-3bb2b74e9f8b?q=80&w=1200&auto=format&fit=crop",
+    desc: "Durable smartwatch with fitness tracking and long battery life."
+  },
+  {
+    id: "p5",
+    title: "Fossil Gen 7 Wear",
+    brand: "Fossil",
+    category: "smartwatch",
+    price: 199,
+    img: "https://images.unsplash.com/photo-1509223197845-458d87318791?q=80&w=1200&auto=format&fit=crop",
+    desc: "Stylish Android-compatible smartwatch with customizable faces."
+  },
+  {
+    id: "p6",
+    title: "Asus ROG Android Laptop",
+    brand: "Asus",
+    category: "laptop",
+    price: 1499,
+    img: "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=1200&auto=format&fit=crop",
+    desc: "High-performance laptop for gaming and development with Android support."
+  },
+  {
+    id: "p7",
+    title: "Xiaomi Mi 14",
+    brand: "Xiaomi",
+    category: "smartphone",
+    price: 699,
+    img: "https://images.unsplash.com/photo-1512496015851-a90fb38ba796?q=80&w=1200&auto=format&fit=crop",
+    desc: "Value flagship with excellent battery and fast charging."
+  },
+  {
+    id: "p8",
+    title: "Lenovo Chromebook Plus",
+    brand: "Lenovo",
+    category: "laptop",
+    price: 649,
+    img: "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?q=80&w=1200&auto=format&fit=crop",
+    desc: "Chromebook/Android hybrid excellent for productivity."
+  }
+];
+
+const STORES = [
+  {
+    id: "s1",
+    name: "TechHub Electronics",
+    address: "12 Main St, Midtown",
+    lat: 40.748817,
+    lng: -73.985428,
+    products: ["p1","p2","p4","p5"],
+    phone: "+1-212-555-0101"
+  },
+  {
+    id: "s2",
+    name: "City Gadgets",
+    address: "88 Park Ave, Downtown",
+    lat: 40.741895,
+    lng: -73.989308,
+    products: ["p1","p7","p8"],
+    phone: "+1-212-555-0112"
+  },
+  {
+    id: "s3",
+    name: "Laptop World",
+    address: "200 Tech Blvd",
+    lat: 40.758896,
+    lng: -73.985130,
+    products: ["p3","p6","p8"],
+    phone: "+1-212-555-0133"
+  },
+  {
+    id: "s4",
+    name: "Wearables Store",
+    address: "55 Fashion St",
+    lat: 40.753182,
+    lng: -73.977655,
+    products: ["p4","p5"],
+    phone: "+1-212-555-0144"
+  }
+];
+
+/* -------------------- App State -------------------- */
+let userLocation = null; // {lat, lng}
+let map, markersLayer;
+let storeMarkers = {}; // storeId -> leaflet marker
+let currentSort = null; // 'price' or 'distance'
+let bootstrapProductModal, bootstrapStoreModal;
+
+/* -------------------- Helpers -------------------- */
+function deg2rad(deg){ return deg * (Math.PI/180); }
+function haversineDistance(lat1, lon1, lat2, lon2) {
+  if (lat1 == null || lat2 == null) return Infinity;
+  const R = 6371; // km
+  const dLat = deg2rad(lat2 - lat1);
+  const dLon = deg2rad(lon2 - lon1);
+  const a =
+    Math.sin(dLat/2) * Math.sin(dLat/2) +
+    Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) *
+    Math.sin(dLon/2) * Math.sin(dLon/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+}
+
+function formatDistance(km) {
+  if (!isFinite(km)) return '—';
+  if (km < 1) return `${Math.round(km*1000)} m`;
+  return `${km.toFixed(2)} km`;
+}
+
+/* -------------------- Map Init -------------------- */
+function initMap() {
+  map = L.map('map', { scrollWheelZoom: true });
+  // Default view: center around average store location
+  const avgLat = STORES.reduce((s, st) => s + st.lat, 0) / STORES.length;
+  const avgLng = STORES.reduce((s, st) => s + st.lng, 0) / STORES.length;
+  map.setView([avgLat, avgLng], 13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  markersLayer = L.layerGroup().addTo(map);
+  renderStoreMarkers();
+}
+
+/* -------------------- Render Functions -------------------- */
+function renderStoreMarkers() {
+  markersLayer.clearLayers();
+  storeMarkers = {};
+  STORES.forEach(store => {
+    const dist = userLocation ? haversineDistance(userLocation.lat, userLocation.lng, store.lat, store.lng) : null;
+    const marker = L.marker([store.lat, store.lng]).addTo(markersLayer);
+    marker.bindPopup(`<strong>${store.name}</strong><br>${store.address}<br><small>${dist?formatDistance(dist):'Distance unknown'}</small><br><a href="#" data-store="${store.id}" class="link-primary store-popup-link">View</a>`);
+    marker.on('popupopen', () => {
+      // attach click handler for link inside popup
+      const link = document.querySelector('.store-popup-link');
+      if (link) {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          const sid = link.getAttribute('data-store');
+          openStoreModal(sid);
+        });
+      }
+    });
+    storeMarkers[store.id] = marker;
+  });
+}
+
+function renderStoresList() {
+  const container = document.getElementById('stores-list');
+  container.innerHTML = '';
+  // compute distances
+  const enriched = STORES.map(s => {
+    return {
+      ...s,
+      distanceKm: userLocation ? haversineDistance(userLocation.lat, userLocation.lng, s.lat, s.lng) : Infinity
+    };
+  });
+  enriched.sort((a,b) => a.distanceKm - b.distanceKm);
+  document.getElementById('store-count').textContent = enriched.length;
+  enriched.forEach(s => {
+    const item = document.createElement('a');
+    item.className = 'list-group-item list-group-item-action d-flex gap-3 py-3';
+    item.href = '#';
+    item.innerHTML = `
+      <img src="${getRepresentativeImageForStore(s)}" alt="" class="list-thumb">
+      <div class="d-flex gap-2 w-100 justify-content-between">
+        <div>
+          <div class="fw-bold">${s.name}</div>
+          <div class="small-muted">${s.address}</div>
+          <div class="small-muted">Products: ${s.products.length}</div>
+        </div>
+        <div class="text-end">
+          <div class="distance-badge">${isFinite(s.distanceKm)? formatDistance(s.distanceKm) : '—'}</div>
+          <div class="small-muted mt-1"><button class="btn btn-sm btn-outline-primary mt-1" data-store="${s.id}">Details</button></div>
+        </div>
+      </div>
+    `;
+    // click to open modal
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      const btn = e.target.closest('[data-store]');
+      const sid = btn ? btn.getAttribute('data-store') : s.id;
+      openStoreModal(sid);
+    });
+    container.appendChild(item);
+  });
+}
+
+function getRepresentativeImageForStore(store) {
+  // return image of first product if any
+  if (store.products && store.products.length) {
+    const pid = store.products[0];
+    const p = PRODUCTS.find(x => x.id === pid);
+    if (p) return p.img;
+  }
+  // fallback
+  return 'https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=400&auto=format&fit=crop';
+}
+
+function renderProductsList() {
+  const list = document.getElementById('products-list');
+  list.innerHTML = '';
+
+  const filters = getFilters();
+  let filtered = PRODUCTS.filter(p => {
+    // search
+    const q = filters.q.toLowerCase();
+    const matchesQ = !q || p.title.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    if (!matchesQ) return false;
+    // category
+    if (filters.category && p.category !== filters.category) return false;
+    // brand
+    if (filters.brand && p.brand !== filters.brand) return false;
+    // price
+    if (filters.priceMax !== null && p.price > filters.priceMax) return false;
+    return true;
+  });
+
+  // if sorting by distance, compute min distance among stores that carry this product
+  if (currentSort === 'distance') {
+    filtered = filtered.map(p => {
+      const storeDistances = STORES.filter(s => s.products.includes(p.id))
+        .map(s => userLocation ? haversineDistance(userLocation.lat, userLocation.lng, s.lat, s.lng) : Infinity);
+      const best = storeDistances.length ? Math.min(...storeDistances) : Infinity;
+      return { ...p, bestDistance: best };
+    }).sort((a,b) => (a.bestDistance || Infinity) - (b.bestDistance || Infinity));
+  } else if (currentSort === 'price') {
+    filtered.sort((a,b) => a.price - b.price);
+  }
+
+  document.getElementById('prod-count').textContent = filtered.length;
+
+  filtered.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'card product-card p-2 d-flex flex-row align-items-center';
+    card.innerHTML = `
+      <img src="${p.img}" class="product-img me-3" alt="${escapeHtml(p.title)}">
+      <div class="flex-grow-1">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="fw-bold">${escapeHtml(p.title)}</div>
+            <div class="small-muted">${escapeHtml(p.brand)} • ${capitalize(p.category)}</div>
+          </div>
+          <div class="text-end">
+            <div class="text-primary fw-bold">$${p.price.toLocaleString()}</div>
+            <div class="small-muted">${getProductAvailabilitySummary(p)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    card.addEventListener('click', () => openProductModal(p.id));
+    list.appendChild(card);
+  });
+}
+
+function getProductAvailabilitySummary(product) {
+  const stores = STORES.filter(s => s.products.includes(product.id));
+  if (!stores.length) return 'Not in stores';
+  if (!userLocation) return `${stores.length} store(s)`;
+  // compute nearest distance
+  const ds = stores.map(s => haversineDistance(userLocation.lat, userLocation.lng, s.lat, s.lng));
+  const nearest = Math.min(...ds);
+  return `${stores.length} store(s) • ${formatDistance(nearest)}`;
+}
+
+/* -------------------- UI Helpers -------------------- */
+function escapeHtml(s) {
+  return String(s)
+    .replaceAll('&','&amp;')
+    .replaceAll('<','&lt;')
+    .replaceAll('>','&gt;');
+}
+function capitalize(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+
+/* -------------------- Filters / Controls -------------------- */
+function populateBrandFilter() {
+  const brands = Array.from(new Set(PRODUCTS.map(p => p.brand))).sort();
+  const select = document.getElementById('filter-brand');
+  select.innerHTML = '<option value="">All Brands</option>';
+  brands.forEach(b => {
+    const opt = document.createElement('option');
+    opt.value = b;
+    opt.textContent = b;
+    select.appendChild(opt);
+  });
+}
+
+function getFilters() {
+  const q = document.getElementById('search').value.trim();
+  const category = document.getElementById('filter-category').value;
+  const brand = document.getElementById('filter-brand').value;
+  const priceMax = Number(document.getElementById('priceRange').value);
+  const priceVal = priceMax === Number(document.getElementById('priceRange').max) ? null : priceMax;
+  return { q, category, brand, priceMax: priceVal };
+}
+
+function wireControls() {
+  document.getElementById('search').addEventListener('input', debounce(() => {
+    renderProductsList();
+  }, 200));
+
+  document.getElementById('filter-category').addEventListener('change', () => renderProductsList());
+  document.getElementById('filter-brand').addEventListener('change', () => renderProductsList());
+
+  const priceRange = document.getElementById('priceRange');
+  const priceValue = document.getElementById('priceValue');
+  priceRange.addEventListener('input', () => {
+    const max = Number(priceRange.max);
+    const val = Number(priceRange.value);
+    priceValue.textContent = (val === max) ? 'Any' : `$${val}`;
+    renderProductsList();
+  });
+
+  document.getElementById('btn-sort-price').addEventListener('click', () => { currentSort = 'price'; renderProductsList(); });
+  document.getElementById('btn-sort-distance').addEventListener('click', () => { currentSort = 'distance'; renderProductsList(); });
+  document.getElementById('btn-clear-sorts').addEventListener('click', () => { currentSort = null; renderProductsList(); });
+
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    document.getElementById('search').value = '';
+    document.getElementById('filter-c
